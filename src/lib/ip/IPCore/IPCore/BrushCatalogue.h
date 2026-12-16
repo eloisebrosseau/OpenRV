@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -38,10 +37,9 @@ namespace IPCore::Paint
     {
     public:
         BrushCatalogue(std::string directory, std::vector<BrushEntry> entries);
-        [[nodiscard]] std::optional<BrushEntry> brushEntry(std::string_view brushName) const;
 
+        [[nodiscard]] const BrushEntry* brushEntry(std::string_view brushName) const;
         [[nodiscard]] const std::vector<BrushEntry>& entries() const { return m_entries; }
-
         [[nodiscard]] std::string tipPath(const std::string& tipFile) const;
 
     private:

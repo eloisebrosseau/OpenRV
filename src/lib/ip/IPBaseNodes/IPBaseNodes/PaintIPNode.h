@@ -5,6 +5,7 @@
 //
 #ifndef __IPGraph__PaintIPNode__h__
 #define __IPGraph__PaintIPNode__h__
+#include <IPCore/BrushCatalogue.h>
 #include <IPCore/IPNode.h>
 #include <IPCore/PaintCommand.h>
 #include <TwkMath/Color.h>
@@ -13,7 +14,7 @@
 #include <memory>
 #include <optional>
 #include <ostream>
-#include <tuple>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -39,6 +40,24 @@ namespace IPCore
         int ghost = 0;
         int ghostBefore = 5;
         int ghostAfter = 5;
+    };
+
+    struct StrokeParameters
+    {
+        explicit StrokeParameters(std::string brushName);
+
+        std::string brush;
+        const Paint::BrushEntry* brushEntry;
+        Paint::BrushDefaults brushParameters;
+
+        float width{0.01f};
+        TwkMath::Vec4f color{1.0f, 1.0f, 1.0f, 1.0f};
+        TwkPaint::Path::JoinStyle join{TwkPaint::Path::RoundJoin};
+        TwkPaint::Path::CapStyle cap{TwkPaint::Path::SquareCap};
+        Paint::PolyLine::Mode mode{Paint::PolyLine::OverMode};
+        Paint::PolyLine::StampBlendMode blendMode{Paint::PolyLine::StampBlendMode::Normal};
+        bool splat{false};
+        int debug{0};
     };
 
     class PaintIPNode : public IPNode
@@ -89,17 +108,18 @@ namespace IPCore
         public:
             LocalPolyLine() = default;
 
-            // Number of raw input points already fed to stampPlacer.
-            size_t rawPointsSmoothed{0};
+            void update(const StrokeParameters& parameters, const std::vector<TwkMath::Vec2f>& inputPoints,
+                        const std::vector<float>& inputWidths);
 
-            // ── Stamp brush state ─────────────────────────────────────────────
-            // Stamp placer — persistent across compilePenComponent() calls so that
-            // arc-length state accumulates correctly during live drawing.
-            // nullptr for ribbon brushes.
-            std::unique_ptr<TwkPaint::StampPath> stampPlacer;
-
-            // Accumulated stamp placements for the current stroke.
             std::vector<TwkPaint::StampInstance> stampInstances;
+
+        private:
+            void updateStamps(const Paint::BrushDefaults& brushParameters, const std::vector<TwkMath::Vec2f>& inputPoints,
+                              const std::vector<float>& inputWidths);
+            void updateRibbon(const std::vector<TwkMath::Vec2f>& inputPoints, const std::vector<float>& inputWidths);
+
+            size_t addedPointCount{0};
+            std::unique_ptr<TwkPaint::StampPath> stampPlacer;
         };
 
         // Protocol string constants for Text.1 font fields.

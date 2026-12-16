@@ -10,7 +10,6 @@
 #include <nlohmann/json.hpp>
 #include <fstream>
 #include <iostream>
-#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -111,17 +110,17 @@ namespace IPCore::Paint
         return catalogue;
     }
 
-    std::optional<BrushEntry> BrushCatalogue::brushEntry(std::string_view brushName) const
+    const BrushEntry* BrushCatalogue::brushEntry(std::string_view brushName) const
     {
         for (const auto& entry : m_entries)
         {
             if (entry.name == brushName)
             {
-                return entry;
+                return &entry;
             }
         }
 
-        return std::nullopt;
+        return nullptr;
     }
 
     std::string BrushCatalogue::tipPath(const std::string& tipFile) const { return m_directory + "/" + tipFile; }

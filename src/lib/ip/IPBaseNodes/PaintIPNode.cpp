@@ -284,6 +284,34 @@ namespace
         return entry;
     }
 
+    StrokeParameters readStrokeParameters(const TwkContainer::Component* component)
+    {
+        StrokeParameters parameters(readProp<TwkContainer::StringProperty>(component, "brush", std::string("circle")));
+        Paint::BrushDefaults& brushParameters = parameters.brushParameters;
+
+        parameters.width = readProp<TwkContainer::FloatProperty>(component, "width", parameters.width);
+        parameters.color = readProp<TwkContainer::Vec4fProperty>(component, "color", parameters.color);
+        parameters.join = readProp<TwkContainer::IntProperty>(component, "join", parameters.join);
+        parameters.cap = readProp<TwkContainer::IntProperty>(component, "cap", parameters.cap);
+        parameters.mode = readProp<TwkContainer::IntProperty>(component, "mode", parameters.mode);
+        parameters.blendMode = readProp<TwkContainer::IntProperty>(component, "blendMode", parameters.blendMode);
+        parameters.splat = readProp<TwkContainer::IntProperty>(component, "splat", parameters.splat);
+        parameters.debug = readProp<TwkContainer::IntProperty>(component, "debug", parameters.debug);
+
+        brushParameters.hardness = readProp<TwkContainer::FloatProperty>(component, "hardness", brushParameters.hardness);
+        brushParameters.spacingBias = readProp<TwkContainer::FloatProperty>(component, "spacingBias", brushParameters.spacingBias);
+        brushParameters.spacingJitter = readProp<TwkContainer::FloatProperty>(component, "spacingJitter", brushParameters.spacingJitter);
+        brushParameters.opacityJitter = readProp<TwkContainer::FloatProperty>(component, "opacityJitter", brushParameters.opacityJitter);
+        brushParameters.radiusJitter = readProp<TwkContainer::FloatProperty>(component, "radiusJitter", brushParameters.radiusJitter);
+        brushParameters.rotationJitter = readProp<TwkContainer::FloatProperty>(component, "rotationJitter", brushParameters.rotationJitter);
+        brushParameters.rotateToStroke = readProp<TwkContainer::IntProperty>(component, "rotateToStroke", brushParameters.rotateToStroke);
+        brushParameters.angle = readProp<TwkContainer::FloatProperty>(component, "angle", brushParameters.angle);
+        brushParameters.squish = readProp<TwkContainer::FloatProperty>(component, "squish", brushParameters.squish);
+        brushParameters.flow = readProp<TwkContainer::FloatProperty>(component, "flow", brushParameters.flow);
+
+        return parameters;
+    }
+
     // Parses the "runs" property, a flat list of [start, length, flags] triples.
     std::vector<PaintIPNode::TextRun> readTextRuns(const TwkContainer::Component* component)
     {
@@ -334,184 +362,141 @@ namespace IPCore
 
     PaintIPNode::~PaintIPNode() {}
 
-    void PaintIPNode::compilePenComponent(Component* c)
+    StrokeParameters::StrokeParameters(std::string brushName)
+        : brush(std::move(brushName))
+        , brushEntry(Paint::bundledCatalogue().brushEntry(brush))
+        , brushParameters(brushEntry != nullptr ? brushEntry->params : Paint::BrushDefaults{})
     {
-        const size_t prevNumStrokes = m_penStrokes.size();
-        LocalPolyLine& p = m_penStrokes[c];
+    }
 
-        // Add newly created strokes to the commands vector
-        if (prevNumStrokes != m_penStrokes.size())
+    void PaintIPNode::LocalPolyLine::update(const StrokeParameters& parameters, const std::vector<TwkMath::Vec2f>& inputPoints,
+                                            const std::vector<float>& inputWidths)
+    {
+        width = parameters.width;
+        color = parameters.color;
+        brush = parameters.brush;
+        debug = parameters.debug;
+        join = parameters.join;
+        cap = parameters.cap;
+        mode = parameters.blendMode == Paint::PolyLine::StampBlendMode::Eraser ? Paint::PolyLine::EraseMode : parameters.mode;
+        splat = parameters.splat;
+        smoothingWidth = splat ? 0.25 : 1.0;
+        hardness = parameters.brushParameters.hardness;
+        stampBlendMode = parameters.blendMode;
+
+        if (parameters.brushEntry != nullptr)
         {
-            m_commands.push_back(&p);
-        }
-
-        const FloatProperty* widthP = c->property<FloatProperty>("width");
-        const Vec2fProperty* pointsP = c->property<Vec2fProperty>("points");
-        const Vec4fProperty* colorP = c->property<Vec4fProperty>("color");
-        const StringProperty* brushP = c->property<StringProperty>("brush");
-        const IntProperty* joinP = c->property<IntProperty>("join");
-        const IntProperty* capP = c->property<IntProperty>("cap");
-        const IntProperty* debugP = c->property<IntProperty>("debug");
-        const IntProperty* modeP = c->property<IntProperty>("mode");
-        const IntProperty* splatP = c->property<IntProperty>("splat");
-        const IntProperty* versionP = c->property<IntProperty>("version");
-        const IntProperty* eyeP = c->property<IntProperty>("eye");
-
-        const IntProperty* startFrameP = c->property<IntProperty>("startFrame");
-        const IntProperty* durationP = c->property<IntProperty>("duration");
-
-        const FloatProperty* hardnessP = c->property<FloatProperty>("hardness");
-        const FloatProperty* spacingBiasP = c->property<FloatProperty>("spacingBias");
-        const FloatProperty* spacingJitterP = c->property<FloatProperty>("spacingJitter");
-        const FloatProperty* opacityJitterP = c->property<FloatProperty>("opacityJitter");
-        const FloatProperty* radiusJitterP = c->property<FloatProperty>("radiusJitter");
-        const FloatProperty* rotationJitterP = c->property<FloatProperty>("rotationJitter");
-        const IntProperty* rotateToStrokeP = c->property<IntProperty>("rotateToStroke");
-        const FloatProperty* angleP = c->property<FloatProperty>("angle");
-        const FloatProperty* squishP = c->property<FloatProperty>("squish");
-        const FloatProperty* flowP = c->property<FloatProperty>("flow");
-        const IntProperty* blendModeP = c->property<IntProperty>("blendMode");
-
-        const float width = widthP && widthP->size() ? widthP->front() : 0.01f;
-        const Vec4f color = colorP && colorP->size() ? colorP->front() : Vec4f(1.0, 1.0, 1.0, 1.0);
-        const string brush = brushP && brushP->size() ? brushP->front() : string("circle");
-        const unsigned int join = joinP && joinP->size() ? joinP->front() : Path::RoundJoin;
-        const unsigned int cap = capP && capP->size() ? capP->front() : Path::SquareCap;
-        const int debug = debugP && debugP->size() ? debugP->front() : 0;
-        const unsigned int mode = modeP && modeP->size() ? modeP->front() : Paint::PolyLine::OverMode;
-        const unsigned int splat = splatP && splatP->size() ? splatP->front() : 0;
-        const unsigned int version = versionP && versionP->size() ? versionP->front() : protocolVersion();
-        const int eye = eyeP && eyeP->size() ? eyeP->front() : 2;
-
-        const int startFrame = (startFrameP != nullptr && startFrameP->size() != 0) ? startFrameP->front() : getStartFrame(*c);
-        const int duration = (durationP != nullptr && durationP->size() != 0) ? durationP->front() : 1;
-
-        const std::optional<Paint::BrushEntry> brushEntry = Paint::bundledCatalogue().brushEntry(brush);
-        const Paint::BrushDefaults defaults = brushEntry.has_value() ? brushEntry->params : Paint::BrushDefaults{};
-
-        const float hardness = hardnessP != nullptr && hardnessP->size() > 0 ? hardnessP->front() : defaults.hardness;
-        const float spacingBias = spacingBiasP != nullptr && spacingBiasP->size() > 0 ? spacingBiasP->front() : defaults.spacingBias;
-        const float spacingJitter =
-            spacingJitterP != nullptr && spacingJitterP->size() > 0 ? spacingJitterP->front() : defaults.spacingJitter;
-        const float opacityJitter =
-            opacityJitterP != nullptr && opacityJitterP->size() > 0 ? opacityJitterP->front() : defaults.opacityJitter;
-        const float radiusJitter = radiusJitterP != nullptr && radiusJitterP->size() > 0 ? radiusJitterP->front() : defaults.radiusJitter;
-        const float rotationJitter =
-            rotationJitterP != nullptr && rotationJitterP->size() > 0 ? rotationJitterP->front() : defaults.rotationJitter;
-        const bool rotateToStroke =
-            rotateToStrokeP != nullptr && rotateToStrokeP->size() > 0 ? rotateToStrokeP->front() != 0 : defaults.rotateToStroke;
-        const float angle = angleP != nullptr && angleP->size() > 0 ? angleP->front() : defaults.angle;
-        const float squish = squishP != nullptr && squishP->size() > 0 ? squishP->front() : defaults.squish;
-        const float flow = flowP != nullptr && flowP->size() > 0 ? flowP->front() : defaults.flow;
-        const auto blendMode = (blendModeP != nullptr && blendModeP->size() != 0)
-                                   ? static_cast<Paint::PolyLine::StampBlendMode>(blendModeP->front())
-                                   : Paint::PolyLine::StampBlendMode::Normal;
-
-        p.width = width;
-        p.color = color;
-        p.brush = brush;
-        p.debug = debug;
-        p.join = (Path::JoinStyle)join;
-        p.cap = (Path::CapStyle)cap;
-        p.mode =
-            blendMode == Paint::PolyLine::StampBlendMode::Eraser ? Paint::PolyLine::EraseMode : static_cast<Paint::PolyLine::Mode>(mode);
-        p.splat = splat ? true : false;
-        p.smoothingWidth = p.splat ? 0.25 : 1.0;
-        p.version = version;
-        p.eye = eye;
-        p.startFrame = startFrame;
-        p.duration = duration;
-        p.hardness = hardness;
-        p.tipTexture = brushEntry.has_value() ? brushEntry->tip : "";
-        p.stampBlendMode = blendMode;
-
-        // Per-point widths are present when widthP has one entry per point.
-        // Allow widthP to lag pointsP by one: the Mu layer inserts the point and
-        // width in the same compound state change, but the IPGraph may re-evaluate
-        // after the point insert before the width insert lands, leaving widthP
-        // exactly one entry short. Clamp the index when that happens.
-        const bool hasPerPointWidths = widthP && widthP->size() > 0 && pointsP && widthP->size() >= pointsP->size() - 1;
-
-        if (pointsP && pointsP->size())
-        {
-            const auto* rawPts = static_cast<const Vec2f*>(pointsP->rawData());
-            const size_t rawCount = pointsP->size();
-
-            if (brushEntry.has_value())
-            {
-                // ── Stamp path: feed raw points directly into StampPath ────────
-                const size_t widthsCount = hasPerPointWidths ? widthP->size() : 0;
-
-                if (p.rawPointsSmoothed == 1 && rawCount > 1)
-                {
-                    p.stampInstances.clear();
-                }
-
-                for (size_t i = p.rawPointsSmoothed; i < rawCount; ++i)
-                {
-                    // The placer is created lazily on the first point so that p.width
-                    // and p.color have their final values from the property read above.
-                    if (!p.stampPlacer)
-                    {
-                        TwkPaint::BrushParams params;
-                        params.radius = p.width;
-                        params.opacity = flow;
-                        params.spacingBias = spacingBias;
-                        params.spacingJitter = spacingJitter;
-                        params.opacityJitter = opacityJitter;
-                        params.radiusJitter = radiusJitter;
-                        params.rotationJitter = rotationJitter;
-                        params.rotateToStroke = rotateToStroke;
-                        params.angle = angle;
-                        params.squish = squish;
-                        p.stampPlacer = std::make_unique<TwkPaint::StampPath>(params);
-                        p.stampInstances.clear();
-                    }
-
-                    const size_t wi = (hasPerPointWidths && widthsCount > 0) ? std::min(i, widthsCount - 1) : static_cast<size_t>(-1);
-                    const float w = (wi != static_cast<size_t>(-1)) ? static_cast<const float*>(widthP->rawData())[wi] : p.width;
-
-                    const Vec2f& point = (*pointsP)[i];
-                    p.stampPlacer->add_point(point, w);
-                    TwkPaint::StampInstance s;
-                    while (p.stampPlacer->next(s))
-                        p.stampInstances.push_back(s);
-
-                    if (rawCount == 1)
-                    {
-                        p.stampInstances.push_back({point, w, flow, angle, squish});
-                    }
-                }
-
-                p.rawPointsSmoothed = rawCount;
-                // npoints mirrors stampInstances so hash() changes as stamps accumulate,
-                // invalidating the IPGraph render cache mid-stroke.
-                p.npoints = p.stampInstances.size();
-            }
-            else
-            {
-                // ── Ribbon path: assign raw points directly (input smoother was introduced
-                // (for stamp brushes, let's leave ribbon brushes as they were)
-                // The smoother densifies points ~6× which causes excessive opacity
-                // accumulation from overlapping quads when rendering ribbon brushes.
-                p.points.assign(rawPts, rawPts + rawCount);
-                p.npoints = rawCount;
-
-                if (widthP && widthP->size() == rawCount)
-                    p.widths.assign(static_cast<const float*>(widthP->rawData()), static_cast<const float*>(widthP->rawData()) + rawCount);
-                else
-                    p.widths.clear();
-            }
+            tipTexture = parameters.brushEntry->tip;
         }
         else
         {
-            p.points.clear();
-            p.widths.clear();
-            p.stampInstances.clear();
-            p.npoints = 0;
+            tipTexture.clear();
         }
 
-        p.built = false;
+        if (inputPoints.empty())
+        {
+            points.clear();
+            widths.clear();
+            stampInstances.clear();
+            npoints = 0;
+        }
+        else if (parameters.brushEntry != nullptr)
+        {
+            updateStamps(parameters.brushParameters, inputPoints, inputWidths);
+        }
+        else
+        {
+            updateRibbon(inputPoints, inputWidths);
+        }
+
+        built = false;
+    }
+
+    void PaintIPNode::LocalPolyLine::updateStamps(const Paint::BrushDefaults& brushParameters,
+                                                  const std::vector<TwkMath::Vec2f>& inputPoints, const std::vector<float>& inputWidths)
+    {
+        const size_t completePointCount = std::min(inputPoints.size(), inputWidths.size());
+
+        if (stampPlacer == nullptr && completePointCount > 0)
+        {
+            TwkPaint::BrushParams placerParameters;
+            placerParameters.radius = width;
+            placerParameters.opacity = brushParameters.flow;
+            placerParameters.spacingBias = brushParameters.spacingBias;
+            placerParameters.spacingJitter = brushParameters.spacingJitter;
+            placerParameters.opacityJitter = brushParameters.opacityJitter;
+            placerParameters.radiusJitter = brushParameters.radiusJitter;
+            placerParameters.rotationJitter = brushParameters.rotationJitter;
+            placerParameters.rotateToStroke = brushParameters.rotateToStroke;
+            placerParameters.angle = brushParameters.angle;
+            placerParameters.squish = brushParameters.squish;
+            stampPlacer = std::make_unique<TwkPaint::StampPath>(placerParameters);
+        }
+
+        if (addedPointCount == 1 && completePointCount > 1)
+        {
+            stampInstances.clear();
+        }
+
+        for (size_t index = addedPointCount; index < completePointCount; ++index)
+        {
+            stampPlacer->add_point(inputPoints[index], inputWidths[index]);
+            TwkPaint::StampInstance stamp;
+            while (stampPlacer->next(stamp))
+            {
+                stampInstances.push_back(stamp);
+            }
+
+            if (completePointCount == 1)
+            {
+                stampInstances.push_back(
+                    {inputPoints[index], inputWidths[index], brushParameters.flow, brushParameters.angle, brushParameters.squish});
+            }
+        }
+
+        addedPointCount = completePointCount;
+
+        // npoints mirrors stampInstances so hash() changes as stamps accumulate which invalidates the render cache mid-stroke.
+        npoints = stampInstances.size();
+    }
+
+    void PaintIPNode::LocalPolyLine::updateRibbon(const std::vector<TwkMath::Vec2f>& inputPoints, const std::vector<float>& inputWidths)
+    {
+        points.assign(inputPoints.begin(), inputPoints.end());
+        npoints = inputPoints.size();
+
+        if (inputWidths.size() == inputPoints.size())
+        {
+            widths.assign(inputWidths.begin(), inputWidths.end());
+        }
+        else
+        {
+            widths.clear();
+        }
+    }
+
+    void PaintIPNode::compilePenComponent(Component* c)
+    {
+        LocalPolyLine& polyLine = insertOrGet(m_penStrokes, c, m_commands);
+
+        polyLine.version = readProp<TwkContainer::IntProperty>(c, "version", protocolVersion());
+        polyLine.eye = readProp<TwkContainer::IntProperty>(c, "eye", 2);
+        polyLine.duration = readProp<TwkContainer::IntProperty>(c, "duration", 1);
+
+        const TwkContainer::IntProperty* startFrameProperty = c->property<TwkContainer::IntProperty>("startFrame");
+        polyLine.startFrame =
+            (startFrameProperty != nullptr && startFrameProperty->size() != 0) ? startFrameProperty->front() : getStartFrame(*c);
+
+        const TwkContainer::Vec2fProperty* pointsProperty = c->property<TwkContainer::Vec2fProperty>("points");
+        const TwkContainer::FloatProperty* widthProperty = c->property<TwkContainer::FloatProperty>("width");
+        const std::vector<TwkMath::Vec2f> noPoints;
+        const std::vector<float> noWidths;
+
+        const StrokeParameters strokeParameters = readStrokeParameters(c);
+        const std::vector<TwkMath::Vec2f>& inputPoints = pointsProperty != nullptr ? pointsProperty->valueContainer() : noPoints;
+        const std::vector<float>& inputWidths = widthProperty != nullptr ? widthProperty->valueContainer() : noWidths;
+
+        polyLine.update(strokeParameters, inputPoints, inputWidths);
     }
 
     void PaintIPNode::LocalCommand::hashGhostState(std::ostream& ostream) const
