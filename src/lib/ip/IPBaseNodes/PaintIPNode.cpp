@@ -12,6 +12,8 @@
 #include <TwkGLF/GL.h>
 #include <TwkGLText/TwkGLText.h>
 #include <TwkMath/Iostream.h>
+#include <algorithm>
+#include <chrono>
 #include <exception>
 #include <optional>
 #include <ostream>
@@ -417,7 +419,7 @@ namespace IPCore
     {
         const size_t completePointCount = std::min(inputPoints.size(), inputWidths.size());
 
-        if (stampPlacer == nullptr && completePointCount > 0)
+        if (m_stampPlacer == nullptr && completePointCount > 0)
         {
             TwkPaint::BrushParams placerParameters;
             placerParameters.radius = width;
@@ -430,19 +432,19 @@ namespace IPCore
             placerParameters.rotateToStroke = brushParameters.rotateToStroke;
             placerParameters.angle = brushParameters.angle;
             placerParameters.squish = brushParameters.squish;
-            stampPlacer = std::make_unique<TwkPaint::StampPath>(placerParameters);
+            m_stampPlacer = std::make_unique<TwkPaint::StampPath>(placerParameters);
         }
 
-        if (addedPointCount == 1 && completePointCount > 1)
+        if (m_addedPointCount == 1 && completePointCount > 1)
         {
             stampInstances.clear();
         }
 
-        for (size_t index = addedPointCount; index < completePointCount; ++index)
+        for (size_t i = m_addedPointCount; i < completePointCount; i++)
         {
-            stampPlacer->add_point(inputPoints[index], inputWidths[index]);
+            m_stampPlacer->add_point(inputPoints[i], inputWidths[i]);
             TwkPaint::StampInstance stamp;
-            while (stampPlacer->next(stamp))
+            while (m_stampPlacer->next(stamp))
             {
                 stampInstances.push_back(stamp);
             }
@@ -450,11 +452,11 @@ namespace IPCore
             if (completePointCount == 1)
             {
                 stampInstances.push_back(
-                    {inputPoints[index], inputWidths[index], brushParameters.flow, brushParameters.angle, brushParameters.squish});
+                    {inputPoints[i], inputWidths[i], brushParameters.flow, brushParameters.angle, brushParameters.squish});
             }
         }
 
-        addedPointCount = completePointCount;
+        m_addedPointCount = completePointCount;
 
         // npoints mirrors stampInstances so hash() changes as stamps accumulate which invalidates the render cache mid-stroke.
         npoints = stampInstances.size();
@@ -499,6 +501,16 @@ namespace IPCore
         polyLine.update(strokeParameters, inputPoints, inputWidths);
     }
 
+    TwkMath::Col4f PaintIPNode::LocalCommand::effectiveColor(const TwkMath::Col4f& color) const
+    {
+        if (!ghostOn)
+        {
+            return color;
+        }
+
+        return {ghostColor.x, ghostColor.y, ghostColor.z, color.w * ghostColor.w};
+    }
+
     void PaintIPNode::LocalCommand::hashGhostState(std::ostream& ostream) const
     {
         ostream << "g" << ghostOn;
@@ -506,6 +518,69 @@ namespace IPCore
         {
             ostream << ghostColor;
         }
+    }
+
+    PaintIPNode::LocalLaser::LocalLaser(std::chrono::milliseconds holdDuration, std::chrono::milliseconds fadeDuration,
+                                        Clock::time_point startTime)
+        : m_holdDuration(holdDuration)
+        , m_fadeDuration(fadeDuration)
+        , m_endTime(startTime + inactivityTimeout)
+    {
+    }
+
+    void PaintIPNode::LocalLaser::restartInactivityTimeout(Clock::time_point now)
+    {
+        if (isEnded(now))
+        {
+            return;
+        }
+
+        m_endTime = now + inactivityTimeout;
+    }
+
+    void PaintIPNode::LocalLaser::end(Clock::time_point now)
+    {
+        if (isEnded(now))
+        {
+            return;
+        }
+
+        m_endTime = now;
+    }
+
+    bool PaintIPNode::LocalLaser::isEnded(Clock::time_point now) const { return now >= m_endTime; }
+
+    bool PaintIPNode::LocalLaser::isFaded(Clock::time_point now) const { return fade(now) <= 0.0f; }
+
+    float PaintIPNode::LocalLaser::fade(Clock::time_point now) const
+    {
+        const Clock::time_point fadeStartTime = m_endTime + m_holdDuration;
+
+        if (now < fadeStartTime)
+        {
+            return 1.0f;
+        }
+
+        if (m_fadeDuration.count() <= 0)
+        {
+            return 0.0f;
+        }
+
+        const std::chrono::duration<float> elapsed = now - fadeStartTime;
+        const std::chrono::duration<float> duration = m_fadeDuration;
+
+        return 1.0f - std::min(elapsed / duration, 1.0f);
+    }
+
+    TwkMath::Col4f PaintIPNode::LocalLaser::effectiveColor(const TwkMath::Col4f& color) const
+    {
+        return {color.x, color.y, color.z, color.w * fade(Clock::now())};
+    }
+
+    void PaintIPNode::LocalLaser::hash(std::ostream& ostream) const
+    {
+        LocalPolyLine::hash(ostream);
+        ostream << "f" << fade(Clock::now());
     }
 
     void PaintIPNode::LocalText::hash(std::ostream& ostream) const

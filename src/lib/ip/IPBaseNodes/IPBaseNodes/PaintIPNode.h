@@ -10,6 +10,7 @@
 #include <IPCore/PaintCommand.h>
 #include <TwkMath/Color.h>
 #include <TwkPaint/StampPath.h>
+#include <chrono>
 #include <map>
 #include <memory>
 #include <optional>
@@ -77,6 +78,8 @@ namespace IPCore
             LocalCommand() = default;
             virtual ~LocalCommand() = default;
 
+            [[nodiscard]] virtual TwkMath::Col4f effectiveColor(const TwkMath::Col4f& color) const;
+
             int startFrame{};
             int duration{};
             int eye{-1};
@@ -118,8 +121,34 @@ namespace IPCore
                               const std::vector<float>& inputWidths);
             void updateRibbon(const std::vector<TwkMath::Vec2f>& inputPoints, const std::vector<float>& inputWidths);
 
-            size_t addedPointCount{0};
-            std::unique_ptr<TwkPaint::StampPath> stampPlacer;
+            size_t m_addedPointCount{0};
+            std::unique_ptr<TwkPaint::StampPath> m_stampPlacer;
+        };
+
+        class LocalLaser : public LocalPolyLine
+        {
+        public:
+            using Clock = std::chrono::steady_clock;
+
+            LocalLaser(std::chrono::milliseconds holdDuration, std::chrono::milliseconds fadeDuration, Clock::time_point startTime);
+
+            void restartInactivityTimeout(Clock::time_point now);
+            void end(Clock::time_point now);
+
+            [[nodiscard]] bool isEnded(Clock::time_point now) const;
+            [[nodiscard]] bool isFaded(Clock::time_point now) const;
+
+            [[nodiscard]] TwkMath::Col4f effectiveColor(const TwkMath::Col4f& color) const override;
+            void hash(std::ostream& ostream) const override;
+
+        private:
+            static constexpr std::chrono::milliseconds inactivityTimeout{5000};
+
+            [[nodiscard]] float fade(Clock::time_point now) const;
+
+            std::chrono::milliseconds m_holdDuration;
+            std::chrono::milliseconds m_fadeDuration;
+            Clock::time_point m_endTime;
         };
 
         // Protocol string constants for Text.1 font fields.
