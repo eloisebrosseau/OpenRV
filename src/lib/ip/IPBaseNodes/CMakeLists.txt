@@ -63,7 +63,7 @@ LIST(
 )
 
 SET(_sources
-    ${_nodes} BaseDefinitions.cpp
+    ${_nodes} BaseDefinitions.cpp LaserStrokes.cpp
 )
 
 ADD_LIBRARY(

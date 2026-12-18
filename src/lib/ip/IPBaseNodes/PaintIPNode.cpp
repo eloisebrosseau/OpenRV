@@ -13,12 +13,10 @@
 #include <TwkGLText/TwkGLText.h>
 #include <TwkMath/Iostream.h>
 #include <algorithm>
-#include <chrono>
 #include <exception>
 #include <optional>
 #include <ostream>
 #include <mutex>
-#include <optional>
 #include <stl_ext/string_algo.h>
 #include <cstdlib>
 #include <IPCore/ShaderCommon.h>
@@ -518,69 +516,6 @@ namespace IPCore
         {
             ostream << ghostColor;
         }
-    }
-
-    PaintIPNode::LocalLaser::LocalLaser(std::chrono::milliseconds holdDuration, std::chrono::milliseconds fadeDuration,
-                                        Clock::time_point startTime)
-        : m_holdDuration(holdDuration)
-        , m_fadeDuration(fadeDuration)
-        , m_endTime(startTime + inactivityTimeout)
-    {
-    }
-
-    void PaintIPNode::LocalLaser::restartInactivityTimeout(Clock::time_point now)
-    {
-        if (isEnded(now))
-        {
-            return;
-        }
-
-        m_endTime = now + inactivityTimeout;
-    }
-
-    void PaintIPNode::LocalLaser::end(Clock::time_point now)
-    {
-        if (isEnded(now))
-        {
-            return;
-        }
-
-        m_endTime = now;
-    }
-
-    bool PaintIPNode::LocalLaser::isEnded(Clock::time_point now) const { return now >= m_endTime; }
-
-    bool PaintIPNode::LocalLaser::isFaded(Clock::time_point now) const { return fade(now) <= 0.0f; }
-
-    float PaintIPNode::LocalLaser::fade(Clock::time_point now) const
-    {
-        const Clock::time_point fadeStartTime = m_endTime + m_holdDuration;
-
-        if (now < fadeStartTime)
-        {
-            return 1.0f;
-        }
-
-        if (m_fadeDuration.count() <= 0)
-        {
-            return 0.0f;
-        }
-
-        const std::chrono::duration<float> elapsed = now - fadeStartTime;
-        const std::chrono::duration<float> duration = m_fadeDuration;
-
-        return 1.0f - std::min(elapsed / duration, 1.0f);
-    }
-
-    TwkMath::Col4f PaintIPNode::LocalLaser::effectiveColor(const TwkMath::Col4f& color) const
-    {
-        return {color.x, color.y, color.z, color.w * fade(Clock::now())};
-    }
-
-    void PaintIPNode::LocalLaser::hash(std::ostream& ostream) const
-    {
-        LocalPolyLine::hash(ostream);
-        ostream << "f" << fade(Clock::now());
     }
 
     void PaintIPNode::LocalText::hash(std::ostream& ostream) const
